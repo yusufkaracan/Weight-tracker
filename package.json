@@ -15,14 +15,14 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@neondatabase/serverless": "^1.2.1",
-    "jose": "^6.2.18"
+    "@neondatabase/serverless": "^1.2.2",
+    "jose": "^6.2.19"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.14.0",
+    "@axe-core/playwright": "4.14.1",
     "@eslint/js": "10.0.1",
-    "@playwright/test": "1.65.1",
-    "eslint": "10.15.0",
-    "globals": "17.14.0"
+    "@playwright/test": "1.65.2",
+    "eslint": "10.16.0",
+    "globals": "17.15.0"
   }
 }

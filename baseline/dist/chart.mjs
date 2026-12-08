@@ -719,7 +719,8 @@ export class TrendChart extends Chart {
     ], goal === null ? null : goal * scale, stones ? STONE_STEPS : null);
     // The value at the end of the line: the last weigh-in's average, or with a
     // forecast, its last day's.
-    // A forecast's value follows its weekly trend (see forecastWording).
+    // A forecast's value is its last day's average as one weight, whatever
+    // the trend's state (see forecastWording).
     const labelled = ahead.at(-1) ?? reading;
     const endLabel = ahead.length ? forecastWording(this.forecast, labelled, unit).label : labelled ? lineLabel(labelled.average, unit) : "";
     const goalLabel = goal === null ? "" : lineLabel(goal, unit);

@@ -72,7 +72,7 @@ baseline/
     app.mjs                Views, events and the sync loop
     model.mjs              Every calculation, and the checks on what's typed
     goal.mjs               What the goal's progress, forecast and fast-loss note say
-    log-views.mjs          What the weight log table, its note search, and the monthly and weekly summaries show
+    log-views.mjs          What the weight log table, its note search, and the monthly, weekly and yearly summaries show
     print.mjs              What the printed summary says
     chart.mjs              The weight and body fat charts, in SVG
     importers.mjs          Import formats, run off the page in import-worker.mjs
@@ -122,16 +122,21 @@ The browser tests are in `baseline/tests/browser/`. Each file starts with a comm
 |---|---|
 | `smoke` | A new account's consent step and first weigh-in, a month of weigh-ins on the overview, the phone's log bar, and every view loading without errors or CSP violations |
 | `stateful` | A weigh-in saved offline and sent exactly once, the question about a mistyped weight, Undo after a delete, and a change the server keeps failing dropped only past the thresholds and after a read that works |
+| `tabs` | Two tabs signed in as the same user sharing one outbox, with only one sending it, so each change reaches the server once and in order |
 | `data` | Importing a CSV and Apple Health's `export.zip` (preview, merge and undo), `#log` links, and Delete my data |
 | `account` | Delete my account, including when Clerk fails partway |
+| `signed-out-page` | Nothing of a log or its account staying in the page, even in hidden views and dialogs, after Sign out, a session that ends some other way, or a different account signing in |
 | `toast` | How long messages stay, on Playwright's clock |
 | `a11y` | axe's WCAG 2.0–2.2 A and AA rules on every screen and dialog, in both themes, at phone and desktop widths, with no rule turned off |
 | `keyboard` | Every dialog and chart from the keyboard alone, and where focus goes after a save, a delete or an Undo |
 | `forecast` | The chart's forecast agreeing with the words under it, in kg, lb and stones |
 | `overview` | The top of the overview and its body fat section: the 10-day average with its count, highest and lowest (as of an earlier weigh-in, and after a break), the weekly trend line and 30-day change, the change figures and the 10-day high and low, the latest weigh-in and BMI, the body fat fact, figures and waist table, logging a waist, and all of it in every unit |
 | `goal` | Setting a goal, its progress, the cap on its target rate, the goal forecast and the note about fast loss, in every weight unit |
+| `log` | The Log page's weight log table, with its pages, month headings, weekly trends and notes, the overview's Recent entries, and the monthly summary with its figures, runs of months without weigh-ins and milestones |
+| `notes` | Finding notes on the Log's Entries tab: Find in notes, Notes only, the status line, and Clear when nothing matches, with each filtered row's average and trend checked against the whole log |
 | `weekly` | The weekly summary: Monday-to-Sunday weeks with their figures and milestones, weeks across a new year, runs of weeks without weigh-ins, Show all, the Log's tabs from the keyboard, and every weight unit |
 | `yearly` | The yearly summary: calendar years with their figures and milestones, each year's small chart with its goal line and band, a year without weigh-ins on one line, the Log's tabs from the keyboard, every weight unit, sign-out clearing it, and the chart's 1Y range with its dates and forecast |
+| `reminders` | The daily reminder: its settings row, its dialog, and what it sends to the API on each path the browser's push and notification APIs take |
 | `print` | Print summary and the browser's own Print filling the printed summary and its chart, print media showing it alone in both themes, and it fitting one A4 or US Letter page |
 | `shell` | The service worker: the app opening with no connection, old caches being cleared, and a page recovering once from the copy after a deploy whose modules don't fit together (the `offline-shell` project) |
 

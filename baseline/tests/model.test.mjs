@@ -1929,6 +1929,42 @@ test("a weigh-in that reads right with the decimal point moved is a likely slip"
   assert.equal(ask(190, "kg").reason, "unit");
 });
 
+test("in stones and pounds, a decimal slip is in the stones, and the pounds stay as typed", async () => {
+  const { checkWeighIn, formatWeight } = await import("../dist/model.mjs");
+  const ask = (stones, pounds, reference) => checkWeighIn({
+    weight: roundWeight((stones * 14 + pounds) * KG_PER_LB), date: "2026-11-23", entries: checkLog(["2026-11-22", reference]), unit: "st"
+  });
+  // 133 st 5 lb against 85 kg means 13 st 5 lb, not 13.3 stone (13 st 4.7 lb).
+  const slip = ask(133, 5, 85);
+  assert.equal(slip.reason, "decimal");
+  assert.equal(formatWeight(slip.suggestion.weight, "st"), "13 st 5.0 lb");
+  assert.deepEqual(slip.suggestion, { unit: "st", weight: roundWeight(187 * KG_PER_LB) });
+  // And the other way: 1 st 5 lb against 10 st 5 lb.
+  assert.equal(formatWeight(ask(1, 5, roundWeight(145 * KG_PER_LB)).suggestion.weight, "st"), "10 st 5.0 lb");
+  // 133 st 13 lb is 13 st 13 lb (88.45 kg), too far from 85 kg to suggest,
+  // though 13.3 stone and 13 lb (187.5 lb) would have come near.
+  const far = ask(133, 13, 85);
+  assert.notEqual(far.reason, "decimal");
+  assert.equal(far.suggestion, null);
+});
+
+test("the range a weight or height field takes is what Baseline stores, in the field's unit", async () => {
+  const { heightRangeText, validHeight, validWeight, weightRangeText } = await import("../dist/model.mjs");
+  assert.equal(weightRangeText("kg"), "Enter a weight from 0.1 kg to 2,000.0 kg.");
+  assert.equal(weightRangeText("lb"), "Enter a weight from 0.3 lb to 4,409.2 lb.");
+  assert.equal(weightRangeText("st"), "Enter a weight from 0 st 0.3 lb to 314 st 13.2 lb.");
+  assert.equal(heightRangeText("cm"), "Enter a height from 0.1 cm to 400 cm.");
+  assert.equal(heightRangeText("ft"), "Enter a height from 0 ft 0.1 in to 13 ft 1.4 in.");
+  // The fields' own limits let through values that save outside it: the
+  // reports in issue #142, and the first values past each end of the range.
+  const lb = pounds => roundWeight(pounds * KG_PER_LB);
+  for (const kg of [lb(0.1), lb(0.2), lb(314 * 14 + 13.9), lb(314 * 14 + 13.3), lb(4409.3)]) assert.equal(validWeight(kg), false, String(kg));
+  for (const kg of [0.1, 2000, lb(0.3), lb(4409.2), lb(314 * 14 + 13.2)]) assert.equal(validWeight(kg), true, String(kg));
+  const inches = value => Math.round(value * CM_PER_IN * 10) / 10;
+  for (const cm of [inches(13 * 12 + 11.9), inches(13 * 12 + 1.5), 400.1, 0]) assert.equal(validHeight(cm), false, String(cm));
+  for (const cm of [0.1, 400, inches(13 * 12 + 1.4), inches(0.1)]) assert.equal(validHeight(cm), true, String(cm));
+});
+
 test("anything else far from the reference is a jump, and nearer is no question", async () => {
   const { checkWeighIn } = await import("../dist/model.mjs");
   const entries = checkLog(["2026-11-22", 84.9]);

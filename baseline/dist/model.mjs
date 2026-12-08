@@ -413,9 +413,13 @@ export function normalizeImports(value) {
     .map(({ id, source, createdAt, count, waists, pastGoals }) => ({ id, source, createdAt, count: tally(count), waists: tally(waists), pastGoals: tally(pastGoals) }));
 }
 
+// A string shaped like an IANA time zone, such as "Europe/London", whether or
+// not this runtime knows it.
+export const wellFormedTimeZone = value => typeof value === "string" && value.length <= 64 && /^[A-Za-z][A-Za-z0-9_+\-/]*$/.test(value);
+
 // An IANA time zone the runtime knows, such as "Europe/London".
 export function validTimeZone(value) {
-  if (typeof value !== "string" || value.length > 64 || !/^[A-Za-z][A-Za-z0-9_+\-/]*$/.test(value)) return false;
+  if (!wellFormedTimeZone(value)) return false;
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: value });
     return true;
@@ -426,9 +430,12 @@ export function validTimeZone(value) {
 
 // A daily weigh-in reminder: the hour (0–23) in the account's time zone, and
 // the push endpoints of the devices that get it. Null when reminders are off,
-// which includes when no device is left to send them to.
+// which includes when no device is left to send them to. The time zone only
+// has to look like one: an older browser that doesn't know a newer zone, such
+// as America/Ciudad_Juarez, still shows the reminder and can turn it off.
+// Saving one checks the zone (see parseOp in ops.mjs).
 export function normalizeReminder(value) {
-  if (!Number.isInteger(value?.hour) || value.hour < 0 || value.hour > 23 || !validTimeZone(value.timeZone)) return null;
+  if (!Number.isInteger(value?.hour) || value.hour < 0 || value.hour > 23 || !wellFormedTimeZone(value.timeZone)) return null;
   const devices = [...new Set((Array.isArray(value.devices) ? value.devices : []).filter(device => typeof device === "string" && device))];
   return devices.length ? { hour: value.hour, timeZone: value.timeZone, devices } : null;
 }

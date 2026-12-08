@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CATCH_UP_HOURS, FORGET_AFTER, MESSAGE, REFUSED, dueReminders, isScheduleRun, localTime, sendReminders } from "../reminders.mjs";
+import { CATCH_UP_HOURS, FORGET_AFTER, MESSAGE, REFUSED, dueReminders, isScheduleRun, localTime, secondsToMidnight, sendReminders } from "../reminders.mjs";
 
 const at = iso => new Date(iso);
 const account = (hour, timeZone, remindedOn = null, userId = "user_1") => ({ userId, hour, timeZone, remindedOn });
@@ -30,6 +30,62 @@ test("each account is due by its own clock, and a bad time zone is skipped", () 
   assert.deepEqual(dueReminders(accounts, now).map(item => [item.userId, item.day]), [["a", "2026-11-22"], ["b", "2026-11-22"], ["c", "2026-11-22"]]);
   // 2 a.m. doesn't happen in New York on 8 March 2026; 3 a.m. still counts.
   assert.equal(dueReminders([account(2, "America/New_York")], at("2026-03-08T07:05:00Z")).length, 1);
+});
+
+test("a reminder expires at the real local midnight, on days with a daylight saving change too", () => {
+  const ttl = (iso, timeZone) => secondsToMidnight(at(iso), timeZone);
+  const hours = (count, minutes = 0) => count * 3600 + minutes * 60;
+  // New York springs forward at 2 a.m. on 14 March 2027 and falls back on 7 November.
+  assert.equal(ttl("2027-03-14T05:10:00Z", "America/New_York"), hours(22, 50), "00:10 on a 23-hour day");
+  assert.equal(ttl("2027-03-14T13:00:00Z", "America/New_York"), hours(15), "9 a.m., after the change");
+  assert.equal(ttl("2027-11-07T04:10:00Z", "America/New_York"), hours(24, 50), "00:10 on a 25-hour day");
+  assert.equal(ttl("2027-11-07T14:00:00Z", "America/New_York"), hours(15), "9 a.m., after the change");
+  assert.equal(ttl("2027-03-13T05:00:00Z", "America/New_York"), hours(24), "the day before is a whole day");
+  // London changes at 1 a.m. GMT: 28 March and 31 October 2027.
+  assert.equal(ttl("2027-03-28T00:30:00Z", "Europe/London"), hours(22, 30), "00:30 GMT on a 23-hour day");
+  assert.equal(ttl("2027-10-30T23:30:00Z", "Europe/London"), hours(24, 30), "00:30 BST on a 25-hour day");
+  assert.equal(ttl("2026-11-22T08:05:00Z", "Europe/London"), hours(15, 55), "a winter day");
+  // Santiago changes at midnight. On 4 April 2027 midnight comes twice (the
+  // clocks go back to 23:00 on the 3rd), so the 3rd ends at the second one.
+  assert.equal(ttl("2027-04-03T12:00:00Z", "America/Santiago"), hours(16), "9 a.m. on the 3rd (UTC−3), to 04:00 UTC on the 4th");
+  assert.equal(ttl("2027-04-04T02:30:00Z", "America/Santiago"), hours(1, 30), "23:30 the first time");
+  assert.equal(ttl("2027-04-04T03:30:00Z", "America/Santiago"), hours(0, 30), "23:30 the second time");
+  // On 5 September 2027 midnight never comes: the 4th ends at the jump to 1 a.m.
+  assert.equal(ttl("2027-09-04T13:00:00Z", "America/Santiago"), hours(15), "9 a.m. on the 4th, to 04:00 UTC");
+  assert.equal(ttl("2027-09-05T05:00:00Z", "America/Santiago"), hours(22), "2 a.m. on a day that started at 1");
+  // Beirut too: forward at midnight on 28 March 2027, back on 31 October.
+  assert.equal(ttl("2027-03-27T07:00:00Z", "Asia/Beirut"), hours(15), "9 a.m. on the 27th, to 22:00 UTC");
+  assert.equal(ttl("2027-10-30T06:00:00Z", "Asia/Beirut"), hours(16), "9 a.m. on the 30th (UTC+3), to 22:00 UTC");
+  // The Azores fall back from 1 a.m. to midnight on 31 October 2027, so the
+  // 30th ends at the first midnight, and the 31st has two hours after it.
+  assert.equal(ttl("2027-10-30T23:30:00Z", "Atlantic/Azores"), hours(0, 30));
+  assert.equal(ttl("2027-10-31T00:30:00Z", "Atlantic/Azores"), hours(24, 30), "00:30 the first time");
+  assert.equal(ttl("2027-10-31T01:30:00Z", "Atlantic/Azores"), hours(23, 30), "00:30 the second time");
+  // Quarter and half hours: Kathmandu (+5:45), Chatham (+12:45, +13:45 in summer), Lord Howe (half-hour daylight saving).
+  assert.equal(ttl("2026-11-22T03:00:00Z", "Asia/Kathmandu"), hours(15, 15), "8:45 a.m.");
+  assert.equal(ttl("2027-04-03T11:00:00Z", "Pacific/Chatham"), hours(24, 15), "00:45 on a 25-hour day");
+  assert.equal(ttl("2027-10-02T14:30:00Z", "Australia/Lord_Howe"), hours(22, 30), "1 a.m. on a 23½-hour day");
+  assert.equal(ttl("2026-11-22T00:00:00.900Z", "UTC"), hours(24), "parts of a second don't count");
+});
+
+test("in every hour of a year, the message lasts exactly until the local date moves on for good", () => {
+  for (const timeZone of ["America/New_York", "America/Santiago", "Asia/Beirut", "Atlantic/Azores", "Australia/Lord_Howe", "Pacific/Chatham", "Asia/Kolkata"]) {
+    for (let time = Date.parse("2027-01-01T00:17:00Z"); time < Date.parse("2028-01-01T00:00:00Z"); time += 3_600_000) {
+      const now = new Date(time);
+      const today = localTime(now, timeZone).date;
+      const ttl = secondsToMidnight(now, timeZone);
+      const end = time + ttl * 1000;
+      assert.ok(ttl > 0 && ttl <= 25 * 3600, timeZone + " " + now.toISOString());
+      assert.equal(localTime(new Date(end - 1000), timeZone).date, today, timeZone + " " + now.toISOString());
+      // Tomorrow from then on: an hour and a minute later is still not today.
+      for (const later of [0, 3_660_000]) assert.ok(localTime(new Date(end + later), timeZone).date > today, timeZone + " " + now.toISOString());
+    }
+  }
+});
+
+test("a due reminder's ttl runs to the real local midnight", () => {
+  assert.deepEqual(dueReminders([account(0, "America/New_York")], at("2027-03-14T05:10:00Z")), [{ userId: "user_1", day: "2027-03-14", ttl: 82_200 }]);
+  assert.deepEqual(dueReminders([account(0, "America/New_York")], at("2027-11-07T04:10:00Z")), [{ userId: "user_1", day: "2027-11-07", ttl: 89_400 }]);
 });
 
 test("only Vercel's schedule runs are accepted", () => {

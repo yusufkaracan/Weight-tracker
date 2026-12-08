@@ -44,8 +44,34 @@ export function daysAgo(days) {
 export const hourFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 export const hourLabel = hour => hourFormat.format(new Date(2026, 0, 1, hour));
 
-// "America/New_York" reads as "New York".
-export const zoneName = zone => zone.split("/").at(-1).replaceAll("_", " ");
+// Time zones renamed in the IANA database, by their old names. Chromium and
+// Node still report the old ones (Asia/Calcutta), while Firefox and Safari
+// report the new (Asia/Kolkata), so one device can save either.
+const RENAMED_ZONES = {
+  "Asia/Calcutta": "Asia/Kolkata", "Europe/Kiev": "Europe/Kyiv", "Asia/Saigon": "Asia/Ho_Chi_Minh", "Asia/Katmandu": "Asia/Kathmandu",
+  "Asia/Rangoon": "Asia/Yangon", "America/Godthab": "America/Nuuk", "Atlantic/Faeroe": "Atlantic/Faroe", "Pacific/Truk": "Pacific/Chuuk",
+  "Pacific/Ponape": "Pacific/Pohnpei", "Pacific/Enderbury": "Pacific/Kanton", "America/Coral_Harbour": "America/Atikokan",
+  "America/Buenos_Aires": "America/Argentina/Buenos_Aires", "America/Catamarca": "America/Argentina/Catamarca",
+  "America/Cordoba": "America/Argentina/Cordoba", "America/Jujuy": "America/Argentina/Jujuy", "America/Mendoza": "America/Argentina/Mendoza",
+  "America/Indianapolis": "America/Indiana/Indianapolis", "America/Louisville": "America/Kentucky/Louisville"
+};
+const currentZone = zone => RENAMED_ZONES[zone] ?? zone;
+
+// The name this runtime gives a zone, or the zone as it is when the runtime doesn't know it.
+function resolvedZone(zone) {
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone;
+  } catch {
+    return zone;
+  }
+}
+
+// Whether two time zone names are the same zone, such as Asia/Calcutta and Asia/Kolkata.
+export const sameZone = (one, other) => one === other || currentZone(one) === currentZone(other)
+  || currentZone(resolvedZone(one)) === currentZone(resolvedZone(other));
+
+// "America/New_York" reads as "New York", and "Asia/Calcutta" by its current name, "Kolkata".
+export const zoneName = zone => currentZone(zone).split("/").at(-1).replaceAll("_", " ");
 
 export const devicesText = count => count === 1 ? "1 other device" : count + " other devices";
 

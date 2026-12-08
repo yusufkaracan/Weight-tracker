@@ -2,7 +2,7 @@ import { CM_PER_IN, CONSENT_VERSION, sourceName, sourcePhrase, GOAL_MILESTONES, 
 import { BodyFatChart, TrendChart, rangeStart, sparklineView, svg } from "./chart.mjs";
 import { OUTBOX_PREFIX, claimLegacyLog, clearDeviceData, clearLogCache, clearOutbox, clearSignOutMark, discardWarning, dismissInstallHint, fastLossHiddenKeyFor, forgetLogLink, hasLegacyLog, installHintHidden, keepLogLink, keptNotice, lastUser, lostInPageNotice, markSignOut, readLogCache, signOutMarked, signOutWarning, storageKeyFor, takeLogLink, waitingChanges, writeLogCache } from "./account.mjs";
 import { csvFileName, exportJson, jsonFileName, weighInsCsv } from "./export.mjs";
-import { UNCLEAR_MARK, count, dashCell, daysAgo, devicesText, duration, hourFormat, hourLabel, icon, lengthMessage, noted, percent, signedPercent, unitNames, unitWords, zoneName } from "./words.mjs";
+import { UNCLEAR_MARK, count, dashCell, daysAgo, devicesText, duration, hourFormat, hourLabel, icon, lengthMessage, noted, percent, sameZone, signedPercent, unitNames, unitWords, zoneName } from "./words.mjs";
 import { OFFER_DURATION, UNDO_DURATION, closeToast, firstShown, notify, rebuildRows, refocus, rowButton, setToastReturn, toast, watchToast } from "./toast.mjs";
 import { Unreachable, changeName, enqueue, lacksConsent, newId, resetQueue, sendLog, setClerkLoader, turnedDown } from "./request.mjs";
 import { AuthSetupError, startClerk } from "./auth.mjs";
@@ -2418,7 +2418,7 @@ function showReminder() {
   $("reminder-value").classList.toggle("is-empty", !reminder);
   // One short note at most; the dialog has the details.
   $("reminder-detail").textContent = !reminder ? "" : !onThisDevice() ? "Reminders go to another device"
-    : reminder.timeZone !== deviceZone() ? zoneName(reminder.timeZone) + " time" : "";
+    : !sameZone(reminder.timeZone, deviceZone()) ? zoneName(reminder.timeZone) + " time" : "";
   $("reminder-label").textContent = reminder ? "Edit" : "Set";
   $("reminder-label").setAttribute("aria-label", reminder ? "Edit your daily reminder at " + hourLabel(reminder.hour) : "Set a daily reminder");
   if ($("reminder-dialog").open) showReminderStatus();
@@ -2510,7 +2510,7 @@ function showReminderStatus(message = "") {
   const zone = deviceZone();
   $("reminder-zone").textContent = zoneName(zone) + " time";
   const lines = [];
-  if (reminder && reminder.timeZone !== zone) lines.push("Your reminder is at " + hourLabel(reminder.hour) + " " + zoneName(reminder.timeZone) + " time. Saving changes it to " + zoneName(zone) + " time.");
+  if (reminder && !sameZone(reminder.timeZone, zone)) lines.push("Your reminder is at " + hourLabel(reminder.hour) + " " + zoneName(reminder.timeZone) + " time. Saving changes it to " + zoneName(zone) + " time.");
   if (message) lines.push(message);
   else if (access === "home-screen") lines.push("On iPhone and iPad, reminders need Baseline on your Home Screen. In Safari, tap Share, then Add to Home Screen, and open Baseline from there.");
   else if (access === "unsupported") lines.push("This browser can’t show notifications, so reminders can’t reach this device.");

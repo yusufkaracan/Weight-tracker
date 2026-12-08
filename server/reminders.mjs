@@ -19,21 +19,65 @@ export const CATCH_UP_HOURS = 3;
 
 export const MESSAGE = { title: "Weigh-in reminder", body: "You haven’t logged a weigh-in today." };
 
+// The wall clock in `timeZone` at the instant `time` (ms): its calendar date,
+// hour and seconds since midnight, and `clock`, the same wall-clock time read
+// as if it were UTC (ms), so `clock - time` is the zone's offset then.
+const clockFormats = new Map();
+function wallClock(time, timeZone) {
+  if (!clockFormats.has(timeZone)) {
+    clockFormats.set(timeZone, new Intl.DateTimeFormat("en-US", {
+      timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit"
+    }));
+  }
+  const parts = {};
+  for (const part of clockFormats.get(timeZone).formatToParts(time)) parts[part.type] = part.value;
+  const [year, month, day, hour, minute, second] = ["year", "month", "day", "hour", "minute", "second"].map(type => Number(parts[type]));
+  return {
+    date: parts.year + "-" + parts.month + "-" + parts.day, hour, seconds: hour * 3600 + minute * 60 + second,
+    clock: Date.UTC(year, month - 1, day, hour, minute, second)
+  };
+}
+
 // The calendar date, hour and seconds since midnight at `now` in `timeZone`.
 export function localTime(now, timeZone) {
-  const parts = {};
-  const format = new Intl.DateTimeFormat("en-US", {
-    timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit"
-  });
-  for (const part of format.formatToParts(now)) parts[part.type] = part.value;
-  const hour = Number(parts.hour);
-  return { date: parts.year + "-" + parts.month + "-" + parts.day, hour, seconds: hour * 3600 + Number(parts.minute) * 60 + Number(parts.second) };
+  const { date, hour, seconds } = wallClock(now.getTime(), timeZone);
+  return { date, hour, seconds };
+}
+
+// The seconds from `now` until the local date in `timeZone` moves past today
+// for good. That's 24 hours from midnight on most days, but a daylight saving
+// change makes the day an hour shorter or longer. Where the clocks go back at
+// midnight, as in Santiago or Beirut, midnight comes twice and today ends at
+// the second; where they go forward at midnight, midnight never comes and
+// today ends at the jump. Where they go back an hour after midnight, as in the
+// Azores, tomorrow starts at the first.
+const DAY_SEARCH = 27 * 3600; // Past the end of any day, whatever its changes.
+export function secondsToMidnight(now, timeZone) {
+  const start = Math.floor(now.getTime() / 1000) * 1000;
+  const today = wallClock(start, timeZone).date;
+  const [year, month, day] = today.split("-").map(Number);
+  const midnight = Date.UTC(year, month - 1, day + 1); // Tomorrow's midnight on the wall clock.
+  const offset = time => wallClock(time, timeZone).clock - time;
+  // Midnight with each offset the zone has before and after the coming day's
+  // changes: a real one if the zone has that offset at that instant.
+  const midnights = [...new Set([offset(start), offset(start + DAY_SEARCH * 1000)])]
+    .map(zoneOffset => midnight - zoneOffset).filter(time => time > start && offset(time) === midnight - time);
+  if (midnights.length) return (Math.min(...midnights) - start) / 1000;
+  // No midnight: find the jump to tomorrow, to the second.
+  let before = 0, after = DAY_SEARCH;
+  while (after - before > 1) {
+    const middle = Math.floor((before + after) / 2);
+    if (wallClock(start + middle * 1000, timeZone).date > today) after = middle;
+    else before = middle;
+  }
+  return after;
 }
 
 // Which of `accounts` ({ userId, hour, timeZone, remindedOn }) are due a
 // reminder at `now`: it is their hour or up to CATCH_UP_HOURS − 1 later, on a
 // local day they haven't had one. `day` is that local date, and `ttl` is the
-// seconds left until local midnight, after which the message is out of date.
+// seconds left until local midnight (see secondsToMidnight), after which the
+// message is out of date.
 export function dueReminders(accounts, now) {
   const due = [];
   for (const account of accounts) {
@@ -41,7 +85,7 @@ export function dueReminders(accounts, now) {
     try { local = localTime(now, account.timeZone); } catch { continue; }
     const late = local.hour - account.hour;
     if (late < 0 || late >= CATCH_UP_HOURS || account.remindedOn === local.date) continue;
-    due.push({ userId: account.userId, day: local.date, ttl: 86_400 - local.seconds });
+    due.push({ userId: account.userId, day: local.date, ttl: secondsToMidnight(now, account.timeZone) });
   }
   return due;
 }

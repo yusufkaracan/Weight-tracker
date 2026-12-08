@@ -242,8 +242,10 @@ test("a goal held since it was reached says where the average is against its cho
       assert.deepEqual(view.progress, { lead: shown.note.lead, rest: shown.note.rest, prefix: "" });
       assert.doesNotMatch(view.progress.lead, /to go/);
       assert.equal(view.forecast, null);
-      // Milestones reached stays as it was, from the average now.
-      assert.deepEqual(view.figures.at(-1), { label: "Milestones reached", value: progress.completed + " of 5", note: "" });
+      // Every milestone was reached on the way to the goal, as the progress
+      // line and the months say, though the average has since moved back.
+      assert.ok(progress.completed < 5);
+      assert.deepEqual(view.figures.at(-1), { label: "Milestones reached", value: "5 of 5", note: "" });
     }
   }
   const lead = stay => printView(heldOf({ stay, stayRange: stay === "around" ? 1 : null }), TODAY).goal.progress;
@@ -253,6 +255,11 @@ test("a goal held since it was reached says where the average is against its cho
   // Without a choice, as before: how far to go, and the forecast.
   const plain = printView(heldOf({ stay: null }), TODAY).goal;
   assert.match(plain.progress.lead, / to go$/);
+  // and the milestones the average is past now.
+  const { trend: plainTrend } = seen(heldOf({ stay: null }));
+  const plainProgress = goalProgress(heldOf({ stay: null }).goal, plainTrend.current.average, "kg");
+  assert.deepEqual(plain.figures.at(-1), { label: "Milestones reached", value: plainProgress.completed + " of 5", note: "" });
+  assert.notEqual(plainProgress.completed, 5);
   assert.notEqual(plain.forecast, null);
   // As of an earlier weigh-in, the held note says so too.
   const earlier = normalizeState({ ...heldOf({ stay: "at" }), entries: DRIFTED.entries.filter(entry => entry.date <= before(2)) });

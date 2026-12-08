@@ -117,9 +117,11 @@ function goalPart(goal, progress, { unit, today, since, lapsed, weeklyRate, curr
     { label: "Goal", value: weight(goal.weight), note: "" },
     { label: "Start", value: weight(goal.startWeight), note: shortDate(goal.startDate, today) }
   ];
+  // A goal held since it was reached has reached every milestone, wherever
+  // the average has gone since, as its progress line and months say.
   const milestones = progress.milestones.length;
   if (milestones) {
-    figures.push({ label: "Milestones reached", value: progress.completed + " of " + milestones, note: "" });
+    figures.push({ label: "Milestones reached", value: (holding ? milestones : progress.completed) + " of " + milestones, note: "" });
   }
   const shown = progressView(progress, { unit, since, today, holding });
   const note = shown.note.text !== undefined ? { lead: null, rest: shown.note.text } : { lead: shown.note.lead, rest: shown.note.rest, prefix: shown.note.prefix };

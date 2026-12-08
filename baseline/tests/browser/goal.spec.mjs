@@ -904,6 +904,29 @@ test.describe("starting a new goal", () => {
     await expect(page.locator("#goal-title")).toHaveText("Start a new goal");
   }
 
+  test("keeps no limit from the current goal's saved range, and saves a range in pounds as typed", async ({ page, store, changes }) => {
+    // The current goal's 0.2 kg shows as 0.4 lb, which only it may keep.
+    store.seed(USER_ID, { ...log, units: { weight: "lb", height: "cm" }, goal: { ...old, stay: "around", stayRange: 0.2 } });
+    await openOverview(page);
+    await page.locator("#goal-label").click();
+    await expect(page.locator("#goal-stay-range")).toHaveAttribute("min", "0.4");
+    await page.locator("#goal-mode-switch").click();
+    await expect(page.locator("#goal-title")).toHaveText("Start a new goal");
+    await expect(page.locator("#goal-stay-range")).toHaveAttribute("min", "0.5");
+    await page.locator("#goal-weight").fill("170");
+    await page.locator("#goal-stay-range").fill("0.4");
+    expect(await page.locator("#goal-stay-range").evaluate(input => input.validity.rangeUnderflow)).toBe(true);
+    await page.locator("#goal-form [type=submit]").click();
+    await expect(page.locator("#goal-dialog")).toBeVisible();
+    expect(replaces(changes)).toEqual([]);
+    await page.locator("#goal-stay-range").fill("0.5");
+    await page.locator("#goal-form [type=submit]").click();
+    await expect(page.locator("#goal-dialog")).toBeHidden();
+    await expect.poll(() => replaces(changes).length).toBe(1);
+    expect(replaces(changes)[0].goal).toMatchObject({ stay: "around", stayRange: roundWeight(0.5 * KG_PER_LB) });
+    expect((await store.run(USER_ID)).log.goal.stayRange).toBe(roundWeight(0.5 * KG_PER_LB));
+  });
+
   test("keeps the reached goal in the history, so the summaries and the printout still say it was reached", async ({ page, store, changes }) => {
     expect(reachedOn > dateBefore(150) && reachedOn < dateBefore(30)).toBe(true);
     store.seed(USER_ID, { ...log, goal: old });

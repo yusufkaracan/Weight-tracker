@@ -124,23 +124,15 @@ export function lineLabel(kg, unit) {
   return parts.length > 1 ? parts[0].join(" ") + " " + parts[1][0] : parts[0][0];
 }
 
-// A range printed beside a line: "84.1–86.0", or "13 st 3.2 – 13 st 7.1" for
-// stones, spaced as formatRange spaces it. A range that shows as one weight is
-// that weight.
-function rangeLabel(low, high, unit) {
-  const from = lineLabel(low, unit);
-  const to = lineLabel(high, unit);
-  if (from === to) return to;
-  return from + (unit === "st" ? " – " : "–") + to;
-}
-
 // What the chart says about `point`, one of the days of `forecast` (see
-// forecastTrend in model.mjs), in `unit`. It follows the weekly trend's state,
-// as the forecast's words under the chart do. A moving trend gives the
-// forecast average, with its likely range. A trend that is steady or isn't
-// clear yet gives only the likely range, since one figure would claim more
-// than the weigh-ins support. Returns:
-// - `label`: the value beside the forecast's open dot.
+// forecastTrend in model.mjs), in `unit`. Apart from `label`, it follows the
+// weekly trend's state, as the forecast's words under the chart do. A moving
+// trend gives the forecast average, with its likely range. A trend that is
+// steady or isn't clear yet gives only the likely range, since one figure would
+// claim more than the weigh-ins support. Returns:
+// - `label`: the value beside the forecast's open dot, always the forecast
+//   average as one weight, like the value at the end of the line without a
+//   forecast. The band around the line shows the range.
 // - `figure` and `caption`: the tooltip's bold figure and the words after it,
 //   and `detail`, the line under them. A range in stones fills the line, so
 //   its words go under it.
@@ -160,7 +152,7 @@ export function forecastWording(forecast, point, unit = "kg") {
     };
   }
   return {
-    label: rangeLabel(point.low, point.high, unit),
+    label: lineLabel(point.average, unit),
     figure: formatRange(point.low, point.high, unit),
     caption: "",
     detail: "Likely forecast average",

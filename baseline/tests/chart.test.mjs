@@ -296,7 +296,7 @@ for (const unit of ["kg", "st"]) {
   });
 
   for (const state of ["steady", "unclear"]) {
-    test("the chart's forecast gives only the likely range for " + (state === "unclear" ? "an " : "a ") + state + " trend, in " + unit, () => {
+    test("the chart's forecast gives only the likely range for " + (state === "unclear" ? "an " : "a ") + state + " trend, apart from its label, in " + unit, () => {
       const forecast = forecastTrend(TREND_LOGS[state], "2026-12-14", 14, unit);
       assert.equal(forecast.state, state);
       const last = forecast.points.at(-1);
@@ -308,12 +308,12 @@ for (const unit of ["kg", "st"]) {
       assert.ok(center !== figuresOf(last.low, unit).at(-1) && center !== figuresOf(last.high, unit).at(-1));
       // The same pair of figures as the words under the chart, from formatRange.
       assert.deepEqual(numbersIn(formatRange(last.low, last.high, unit)), range);
-      assert.deepEqual(numbersIn(words.label), range);
+      assert.deepEqual(numbersIn(words.label), figuresOf(last.average, unit), "the label is the average, not the range");
       assert.deepEqual(numbersIn(words.figure), range);
       assert.equal(words.detail, "Likely forecast average");
       assert.deepEqual(numbersIn(words.spoken).slice(1), range, "after the 10 of 10-day, only the range");
       assert.deepEqual(numbersIn(words.summary).slice(-range.length), range);
-      for (const text of [words.label, words.figure, words.spoken, words.summary]) {
+      for (const text of [words.figure, words.spoken, words.summary]) {
         assert.ok(!numbersIn(text).includes(center), "no centre figure in " + text);
       }
       assert.doesNotMatch(words.summary, /about/);
@@ -327,7 +327,6 @@ test("a forecast range that prints as one weight is that weight, as in formatRan
   const first = forecast.points[0];
   assert.equal(formatRange(first.low, first.high, "kg"), "80.0 kg", "the band is narrow the day after the last weigh-in");
   const words = forecastWording(forecast, first, "kg");
-  assert.equal(words.label, "80.0");
   assert.equal(words.figure, "80.0 kg");
 });
 

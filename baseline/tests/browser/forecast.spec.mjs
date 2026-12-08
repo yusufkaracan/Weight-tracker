@@ -6,8 +6,9 @@ import { TODAY, USER_ID, expect, seededLog, test } from "./fixtures.mjs";
 // words under the chart do (see forecastWording in chart.mjs). A moving trend
 // gives the forecast average beside the open dot, in the chart's name, and in a
 // forecast day's tooltip and announcement. A trend that is steady or isn't
-// clear yet gives only the likely range in each, the same pair of figures as
-// the words under the chart.
+// clear yet gives only the likely range in the name, tooltip and announcement,
+// the same pair of figures as the words under the chart, while the open dot
+// keeps one weight, the forecast average.
 
 const DAY = 86_400_000;
 
@@ -100,7 +101,7 @@ test("a moving trend's forecast gives its average on the chart, as before", asyn
 });
 
 for (const [state, unit] of [["steady", "kg"], ["unclear", "kg"], ["unclear", "lb"], ["unclear", "st"]]) {
-  test(`a${state === "unclear" ? "n" : ""} ${state} trend's forecast gives only its likely range on the chart, in ${unit}`, async ({ page, store }) => {
+  test(`a${state === "unclear" ? "n" : ""} ${state} trend's forecast gives only its likely range on the chart, apart from the dot's label, in ${unit}`, async ({ page, store }) => {
     const log = logOf(WEIGHTS[state], unit);
     expect(forecastFor(log, "30").state).toBe(state);
     store.seed(USER_ID, log);
@@ -112,9 +113,10 @@ for (const [state, unit] of [["steady", "kg"], ["unclear", "kg"], ["unclear", "l
     const center = figuresOf(last.average, unit).at(-1);
     expect(range).not.toContain(center);
 
-    // The words under the chart give the range, and the chart the same pair.
+    // The words under the chart give the range, and the chart the same pair,
+    // apart from the label beside the open dot, which is one weight.
     expect(numbersIn(seen.words)).toEqual(range);
-    expect(numbersIn(seen.label)).toEqual(range);
+    expect(numbersIn(seen.label)).toEqual(figuresOf(last.average, unit));
     expect(numbersIn(seen.tip)).toEqual(range);
     expect(seen.tipDetail).toBe("Likely forecast average");
     expect(numbersIn(seen.name).slice(-range.length)).toEqual(range);
@@ -122,7 +124,7 @@ for (const [state, unit] of [["steady", "kg"], ["unclear", "kg"], ["unclear", "l
     expect(seen.name).not.toContain("about");
     expect(seen.announcement).toMatch(/\. Forecast 10-day average likely [^,]+\.$/);
     expect(numbersIn(seen.announcement).slice(-range.length)).toEqual(range);
-    for (const text of [seen.label, seen.name, seen.tip, seen.announcement]) expect(numbersIn(text), text).not.toContain(center);
+    for (const text of [seen.name, seen.tip, seen.announcement]) expect(numbersIn(text), text).not.toContain(center);
   });
 }
 
@@ -136,8 +138,8 @@ const inkOf = label => label.evaluate(text => {
   return { left: box.left, right: box.right, top: baseline - .72 * parseFloat(getComputedStyle(text).fontSize), bottom: baseline };
 });
 
-test("on a narrow phone, the forecast's range and the goal's label keep apart, and nothing scrolls sideways", async ({ page, store }) => {
-  // In stones, the widest label, with the goal at the forecast's centre, where it would cover the range.
+test("on a narrow phone, the forecast's label and the goal's keep apart, and nothing scrolls sideways", async ({ page, store }) => {
+  // In stones, the widest label, with the goal at the forecast's centre, where the two labels would meet.
   const plain = logOf(WEIGHTS.unclear, "st");
   const goal = Math.round(forecastFor(plain, "30").points.at(-1).average * 100) / 100;
   const log = logOf(WEIGHTS.unclear, "st", { goal: { weight: goal, startDate: "2026-11-14", startWeight: 82, rate: null } });

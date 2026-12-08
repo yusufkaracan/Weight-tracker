@@ -19,28 +19,29 @@ export const CATCH_UP_HOURS = 3;
 
 export const MESSAGE = { title: "Weigh-in reminder", body: "You haven’t logged a weigh-in today." };
 
-// The wall clock in `timeZone` at the instant `time` (ms): its calendar date,
-// hour and seconds since midnight, and `clock`, the same wall-clock time read
-// as if it were UTC (ms), so `clock - time` is the zone's offset then.
-const clockFormats = new Map();
-function wallClock(time, timeZone) {
-  if (!clockFormats.has(timeZone)) {
-    clockFormats.set(timeZone, new Intl.DateTimeFormat("en-US", {
-      timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit"
-    }));
-  }
-  const parts = {};
-  for (const part of clockFormats.get(timeZone).formatToParts(time)) parts[part.type] = part.value;
-  const [year, month, day, hour, minute, second] = ["year", "month", "day", "hour", "minute", "second"].map(type => Number(parts[type]));
-  return {
-    date: parts.year + "-" + parts.month + "-" + parts.day, hour, seconds: hour * 3600 + minute * 60 + second,
-    clock: Date.UTC(year, month - 1, day, hour, minute, second)
+// The wall clock in `timeZone`: a function that gives, for an instant `time`
+// (ms), its calendar date, hour and seconds since midnight, and `clock`, the
+// same wall-clock time read as if it were UTC (ms), so `clock - time` is the
+// zone's offset then. Each call makes its own formatter, so nothing is kept
+// per zone between runs.
+function wallClock(timeZone) {
+  const format = new Intl.DateTimeFormat("en-US", {
+    timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit"
+  });
+  return time => {
+    const parts = {};
+    for (const part of format.formatToParts(time)) parts[part.type] = part.value;
+    const [year, month, day, hour, minute, second] = ["year", "month", "day", "hour", "minute", "second"].map(type => Number(parts[type]));
+    return {
+      date: parts.year + "-" + parts.month + "-" + parts.day, hour, seconds: hour * 3600 + minute * 60 + second,
+      clock: Date.UTC(year, month - 1, day, hour, minute, second)
+    };
   };
 }
 
 // The calendar date, hour and seconds since midnight at `now` in `timeZone`.
 export function localTime(now, timeZone) {
-  const { date, hour, seconds } = wallClock(now.getTime(), timeZone);
+  const { date, hour, seconds } = wallClock(timeZone)(now.getTime());
   return { date, hour, seconds };
 }
 
@@ -53,11 +54,12 @@ export function localTime(now, timeZone) {
 // Azores, tomorrow starts at the first.
 const DAY_SEARCH = 27 * 3600; // Past the end of any day, whatever its changes.
 export function secondsToMidnight(now, timeZone) {
+  const at = wallClock(timeZone);
   const start = Math.floor(now.getTime() / 1000) * 1000;
-  const today = wallClock(start, timeZone).date;
+  const today = at(start).date;
   const [year, month, day] = today.split("-").map(Number);
   const midnight = Date.UTC(year, month - 1, day + 1); // Tomorrow's midnight on the wall clock.
-  const offset = time => wallClock(time, timeZone).clock - time;
+  const offset = time => at(time).clock - time;
   // Midnight with each offset the zone has before and after the coming day's
   // changes: a real one if the zone has that offset at that instant.
   const midnights = [...new Set([offset(start), offset(start + DAY_SEARCH * 1000)])]
@@ -67,7 +69,7 @@ export function secondsToMidnight(now, timeZone) {
   let before = 0, after = DAY_SEARCH;
   while (after - before > 1) {
     const middle = Math.floor((before + after) / 2);
-    if (wallClock(start + middle * 1000, timeZone).date > today) after = middle;
+    if (at(start + middle * 1000).date > today) after = middle;
     else before = middle;
   }
   return after;

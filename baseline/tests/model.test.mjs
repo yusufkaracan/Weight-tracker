@@ -1448,14 +1448,19 @@ test("a month whose last weigh-in comes early in it takes its trend from the mon
   assert.equal(november.rate, null, "the weigh-ins before the gap are outside November's 21 days");
 });
 
-test("a reminder needs an hour, a real time zone and a device, and survives normalizing", () => {
+test("a reminder needs an hour, a well-formed time zone and a device, and survives normalizing", () => {
   const reminder = { hour: 8, timeZone: "Europe/London", devices: ["https://fcm.googleapis.com/1", "https://fcm.googleapis.com/1", "", 5, "https://web.push.apple.com/2"] };
   assert.deepEqual(normalizeReminder(reminder), { hour: 8, timeZone: "Europe/London", devices: ["https://fcm.googleapis.com/1", "https://web.push.apple.com/2"] });
   assert.deepEqual(normalizeState({ reminder }).reminder.devices.length, 2);
   assert.equal(normalizeState({ reminder }).started, false, "a reminder alone doesn't start a log");
-  for (const change of [{ hour: 24 }, { hour: 7.5 }, { timeZone: "Nowhere/Town" }, { timeZone: "../etc" }, { devices: [] }, { devices: "x" }]) {
+  for (const change of [{ hour: 24 }, { hour: 7.5 }, { timeZone: "../etc" }, { timeZone: "Europe/London " }, { timeZone: "" }, { timeZone: 5 }, { timeZone: "x".repeat(65) }, { devices: [] }, { devices: "x" }]) {
     assert.equal(normalizeReminder({ ...reminder, ...change }), null, JSON.stringify(change));
   }
+  // A zone this runtime doesn't know, as an older browser may not know a newer
+  // one, keeps the reminder, so it shows and can be turned off. Saving checks it.
+  assert.deepEqual(normalizeReminder({ ...reminder, timeZone: "Nowhere/Town" }).timeZone, "Nowhere/Town");
+  assert.equal(normalizeState({ reminder: { ...reminder, timeZone: "America/Not_Yet_A_Zone" } }).reminder.timeZone, "America/Not_Yet_A_Zone");
+  assert.equal(validTimeZone("Nowhere/Town"), false);
   assert.equal(normalizeState(null).reminder, null);
   assert.equal(validTimeZone("America/Argentina/Buenos_Aires"), true);
   assert.equal(validTimeZone("Etc/GMT-14"), true);

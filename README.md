@@ -131,6 +131,7 @@ The browser tests are in `baseline/tests/browser/`. Each file starts with a comm
 | `keyboard` | Every dialog and chart from the keyboard alone, and where focus goes after a save, a delete or an Undo |
 | `forecast` | The chart's forecast agreeing with the words under it, in kg, lb and stones |
 | `overview` | The top of the overview and its body fat section: the 10-day average with its count, highest and lowest (as of an earlier weigh-in, and after a break), the weekly trend line and 30-day change, the change figures and the 10-day high and low, the latest weigh-in and BMI, the body fat fact, figures and waist table, logging a waist, and all of it in every unit |
+| `limits` | Weights and heights the server would refuse turned down on the field that took them, with the range in its unit, on the log form and sheet, the edit dialog, the first-run screen, the goal dialog and the height dialog, and the last value in range still saving |
 | `goal` | Setting a goal, its progress, the cap on its target rate, the goal forecast and the note about fast loss, in every weight unit |
 | `log` | The Log page's weight log table, with its pages, month headings, weekly trends and notes, the overview's Recent entries, and the monthly summary with its figures, runs of months without weigh-ins and milestones |
 | `notes` | Finding notes on the Log's Entries tab: Find in notes, Notes only, the status line, and Clear when nothing matches, with each filtered row's average and trend checked against the whole log |

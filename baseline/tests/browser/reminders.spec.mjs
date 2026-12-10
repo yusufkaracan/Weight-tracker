@@ -345,6 +345,110 @@ test.describe("on a device in another time zone", () => {
   });
 });
 
+// Runs in the page before its scripts. Makes Intl.DateTimeFormat act as
+// Firefox and Safari do where `device` is set: resolvedOptions() gives back a
+// zone as it was asked for, such as Asia/Kolkata, where Chromium gives its old
+// name, Asia/Calcutta, and the device's own zone is `device`. Where `unknown`
+// is set, it refuses that zone, as a browser that doesn't know it yet does.
+function fakeZones({ device = null, unknown = null }) {
+  const Original = Intl.DateTimeFormat;
+  const asked = new WeakMap();
+  const make = (target, args, newTarget) => {
+    const zone = args[1]?.timeZone;
+    if (unknown && zone === unknown) throw new RangeError("Invalid time zone specified: " + zone);
+    const format = Reflect.construct(target, args, newTarget);
+    if (device) asked.set(format, zone ?? device);
+    return format;
+  };
+  Intl.DateTimeFormat = new Proxy(Original, {
+    construct: (target, args, newTarget) => make(target, args, newTarget === Intl.DateTimeFormat ? target : newTarget),
+    apply: (target, self, args) => make(target, args, target)
+  });
+  const resolvedOptions = Original.prototype.resolvedOptions;
+  Original.prototype.resolvedOptions = function () {
+    const options = resolvedOptions.call(this);
+    return asked.has(this) ? { ...options, timeZone: asked.get(this) } : options;
+  };
+}
+
+// India's zone, by the name Firefox and Safari report and the old one Chromium does.
+const KOLKATA = "Asia/Kolkata";
+const CALCUTTA = "Asia/Calcutta";
+
+test.describe("on a device in a renamed time zone", () => {
+  test.use({ timezoneId: KOLKATA });
+
+  // Chromium reports this device's zone as Asia/Calcutta.
+  test("a reminder saved as Asia/Kolkata, as Firefox saves it, is in this device's zone", async ({ page, store, problems }) => {
+    await openSettings(page, store, {
+      permission: "granted",
+      existing: { endpoint: THIS_DEVICE, key: PUSH_PUBLIC_KEY },
+      reminder: { hour: 7, timeZone: KOLKATA, devices: [THIS_DEVICE] }
+    });
+    expect(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe(CALCUTTA);
+    await expectSettings(page, { hour: 7 });
+    await openDialog(page);
+    await expect(page.locator("#reminder-zone")).toHaveText("Kolkata time");
+    await expectDialog(page, { zone: KOLKATA, save: "Save reminder", clear: true });
+    await expectClean(page, problems);
+  });
+
+  test("a reminder saved as Asia/Calcutta, opened where the browser says Asia/Kolkata, is in this device's zone", async ({ page, store, changes, problems }) => {
+    await page.addInitScript(fakeZones, { device: KOLKATA });
+    await openSettings(page, store, {
+      permission: "granted",
+      existing: { endpoint: THIS_DEVICE, key: PUSH_PUBLIC_KEY },
+      reminder: { hour: 7, timeZone: CALCUTTA, devices: [THIS_DEVICE] }
+    });
+    expect(await page.evaluate(([zone]) => [Intl.DateTimeFormat().resolvedOptions().timeZone, new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone], [CALCUTTA]))
+      .toEqual([KOLKATA, CALCUTTA]);
+    await expectSettings(page, { hour: 7 });
+    await openDialog(page);
+    await expectDialog(page, { zone: KOLKATA, save: "Save reminder", clear: true });
+    await page.locator("#save-reminder").click();
+    await expectToast(page, turnedOn(7));
+    expect(changes).toEqual([{ op: "set-reminder", hour: 7, timeZone: KOLKATA, subscription: subscriptionJson(THIS_DEVICE) }]);
+    await expectClean(page, problems);
+  });
+});
+
+test.describe("with a reminder in a time zone this browser doesn't know", () => {
+  // Newer than some browsers' time zone data.
+  const JUAREZ = "America/Ciudad_Juarez";
+  const reminder = { hour: 7, timeZone: JUAREZ, devices: [THIS_DEVICE] };
+
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(fakeZones, { unknown: JUAREZ });
+  });
+
+  test("the reminder still shows with its zone's name, and turning it off works", async ({ page, store, changes, problems }) => {
+    await openSettings(page, store, { permission: "granted", existing: { endpoint: THIS_DEVICE, key: PUSH_PUBLIC_KEY }, reminder });
+    expect(await page.evaluate(zone => { try { new Intl.DateTimeFormat("en-US", { timeZone: zone }); return "known"; } catch { return "unknown"; } }, JUAREZ)).toBe("unknown");
+    await expectSettings(page, { hour: 7, detail: "Ciudad Juarez time" });
+    await openDialog(page);
+    await expectDialog(page, { status: otherZone(7, JUAREZ, HOME), save: "Save reminder", clear: true });
+
+    await page.locator("#clear-reminder").click();
+    await expect(page.locator("#reminder-dialog")).toBeHidden();
+    await expectToast(page, TURNED_OFF);
+    expect(changes).toEqual([{ op: "clear-reminder" }]);
+    expect(await stored(store)).toBeNull();
+    await expectSettings(page, { hour: null });
+    await expectClean(page, problems);
+  });
+
+  test("saving moves the reminder to this device's time zone", async ({ page, store, changes, problems }) => {
+    await openSettings(page, store, { permission: "granted", existing: { endpoint: THIS_DEVICE, key: PUSH_PUBLIC_KEY }, reminder });
+    await openDialog(page);
+    await page.locator("#save-reminder").click();
+    await expectToast(page, turnedOn(7));
+    expect(changes).toEqual([{ op: "set-reminder", hour: 7, timeZone: HOME, subscription: subscriptionJson(THIS_DEVICE) }]);
+    expect(await stored(store)).toEqual({ hour: 7, timeZone: HOME, devices: [THIS_DEVICE] });
+    await expectSettings(page, { hour: 7 });
+    await expectClean(page, problems);
+  });
+});
+
 test("when the device can't subscribe, the dialog says so and nothing is sent", async ({ page, store, changes, problems }) => {
   await openSettings(page, store, { permission: "granted", subscribeFails: true });
   await openDialog(page);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { UNCLEAR_MARK, count, dashCell, daysAgo, devicesText, duration, escapeHtml, gapText, icon, lengthMessage, monthName, noted, percent, rateSign, signedPercent, unitNames, unitWords, zoneName } from "../dist/words.mjs";
+import { UNCLEAR_MARK, count, dashCell, daysAgo, devicesText, duration, escapeHtml, gapText, icon, lengthMessage, monthName, noted, percent, rateSign, sameZone, signedPercent, unitNames, unitWords, zoneName } from "../dist/words.mjs";
 
 const MINUS = "−";
 // A month as monthlyReports gives it, as far as these helpers read it.
@@ -69,8 +69,28 @@ test("zoneName reads a time zone's city, and devicesText counts the other device
   assert.equal(zoneName("America/New_York"), "New York");
   assert.equal(zoneName("America/Argentina/Buenos_Aires"), "Buenos Aires");
   assert.equal(zoneName("UTC"), "UTC");
+  assert.equal(zoneName("America/Ciudad_Juarez"), "Ciudad Juarez", "a zone this runtime may not know still has a name");
+  // Renamed zones read by their current names, whichever name a browser reports.
+  for (const [old, current] of [["Asia/Calcutta", "Kolkata"], ["Europe/Kiev", "Kyiv"], ["Asia/Saigon", "Ho Chi Minh"], ["Asia/Katmandu", "Kathmandu"],
+    ["Asia/Rangoon", "Yangon"], ["America/Godthab", "Nuuk"], ["America/Coral_Harbour", "Atikokan"], ["Atlantic/Faeroe", "Faroe"]]) {
+    assert.equal(zoneName(old), current, old);
+  }
+  assert.equal(zoneName("Asia/Kolkata"), "Kolkata");
   assert.equal(devicesText(1), "1 other device");
   assert.equal(devicesText(2), "2 other devices");
+});
+
+test("sameZone counts a zone's old and new names as one", () => {
+  assert.equal(sameZone("Europe/London", "Europe/London"), true);
+  assert.equal(sameZone("Asia/Calcutta", "Asia/Kolkata"), true);
+  assert.equal(sameZone("Asia/Kolkata", "Asia/Calcutta"), true);
+  assert.equal(sameZone("Europe/Kiev", "Europe/Kyiv"), true);
+  assert.equal(sameZone("America/Buenos_Aires", "America/Argentina/Buenos_Aires"), true);
+  assert.equal(sameZone("Etc/UTC", "UTC"), true, "names the runtime resolves to one zone");
+  assert.equal(sameZone("Europe/London", "Europe/Dublin"), false, "the same clock isn't the same zone");
+  assert.equal(sameZone("Asia/Kolkata", "Asia/Colombo"), false);
+  assert.equal(sameZone("Nowhere/Town", "Europe/London"), false, "a zone the runtime doesn't know is compared by name");
+  assert.equal(sameZone("Nowhere/Town", "Nowhere/Town"), true);
 });
 
 test("gapText names a run of months without weigh-ins, with the year once unless it changes", () => {

@@ -404,13 +404,15 @@ test.describe("body fat", () => {
 
   // Without an estimate, the fact says what one needs and the section's lead
   // what to do, differently for each reason.
-  test("without an estimate: no waists, no formula, or no weigh-in near the waist", async ({ page, store }) => {
+  test("without an estimate: no waists, no formula, no weigh-in near the waist, or a waist outside the formula's range", async ({ page, store }) => {
     const logs = [
       logOf(daily(20, 0, MOVING)),
       logOf(daily(20, 0, MOVING), { waists: [{ date: dateBefore(2), waist: 95 }] }),
-      logOf(daily(40, 12, MOVING), { sex: "male", waists: [{ date: TODAY, waist: 95 }] })
+      logOf(daily(40, 12, MOVING), { sex: "male", waists: [{ date: TODAY, waist: 95 }] }),
+      // 34, as typed into the cm field by someone who measures in inches.
+      logOf(daily(20, 0, MOVING), { sex: "male", waists: [{ date: TODAY, waist: 34 }] })
     ];
-    expect(logs.map(log => seen(log).fat.map(point => [point.weight === null, point.bodyFat === null]))).toEqual([[], [[false, true]], [[true, true]]]);
+    expect(logs.map(log => seen(log).fat.map(point => [point.weight === null, point.bodyFat === null]))).toEqual([[], [[false, true]], [[true, true]], [[false, true]]]);
     const leads = [];
     const details = [];
     for (const [index, log] of logs.entries()) {
@@ -424,9 +426,12 @@ test.describe("body fat", () => {
       leads.push(await page.locator("#fat-lead").textContent());
       details.push(await page.locator("#fat-detail").textContent());
     }
-    expect(new Set(leads).size).toBe(3);
+    expect(new Set(leads).size).toBe(4);
+    expect(leads[2]).toMatch(/weigh-in in the 10 days/);
+    expect(leads[3]).toMatch(/outside the formula’s range/);
     expect(details[0]).toBe("");
     expect(details[1]).not.toBe(details[2]);
+    expect(details[3]).toBe("Outside the formula’s range");
   });
 
   test("an empty log offers to log a waist instead of the section", async ({ page, store }) => {

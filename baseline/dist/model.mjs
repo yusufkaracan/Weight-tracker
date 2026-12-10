@@ -53,8 +53,18 @@ export function positive(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
-function validWeight(value) {
-  return positive(value) && value >= .1 && value <= 2000;
+// The weights and heights Baseline stores: 0.1 to 2,000 kg, and 0.1 to 400 cm.
+export const WEIGHT_MIN = .1;
+export const WEIGHT_MAX = 2000;
+export const HEIGHT_MIN = .1;
+export const HEIGHT_MAX = 400;
+
+export function validWeight(value) {
+  return positive(value) && value >= WEIGHT_MIN && value <= WEIGHT_MAX;
+}
+
+export function validHeight(value) {
+  return positive(value) && value >= HEIGHT_MIN && value <= HEIGHT_MAX;
 }
 
 export function oneDecimal(value) {
@@ -160,6 +170,31 @@ export function heightParts(cm, unit = "cm") {
 export const roundWeight = value => Math.round(value * 100) / 100;
 export const roundRate = value => Math.round(value * 1000) / 1000;
 export const roundHeight = value => Math.round(value * 10) / 10;
+
+// What a weight or height field says when what's typed in it, saved as
+// Baseline stores it (roundWeight, roundHeight), is outside what Baseline
+// stores, so the server would turn it down: the range in the field's unit,
+// from the first 0.1 of that unit that saves to the last. Fields in stones and
+// pounds, or feet and inches, can't keep to it with their own limits.
+const firstSaved = (tenths, saves) => saves(tenths) ? tenths : firstSaved(tenths + 1, saves);
+const lastSaved = (tenths, saves) => saves(tenths) ? tenths : lastSaved(tenths - 1, saves);
+
+export function weightRangeText(unit = "kg") {
+  const saves = tenths => validWeight(roundWeight(fromTenths(tenths, unit)));
+  const perKg = TENTHS_PER_KG[unit];
+  const low = firstSaved(Math.floor(WEIGHT_MIN * perKg), saves);
+  const high = lastSaved(Math.ceil(WEIGHT_MAX * perKg), saves);
+  return "Enter a weight from " + formatWeight(fromTenths(low, unit), unit) + " to " + formatWeight(fromTenths(high, unit), unit) + ".";
+}
+
+export function heightRangeText(unit = "cm") {
+  const perCm = unit === "cm" ? 10 : 10 / CM_PER_IN;
+  const saves = tenths => validHeight(roundHeight(tenths / perCm));
+  const low = firstSaved(Math.floor(HEIGHT_MIN * perCm), saves);
+  const high = lastSaved(Math.ceil(HEIGHT_MAX * perCm), saves);
+  const shown = tenths => heightParts(tenths / perCm, unit).map(part => part.join(" ")).join(" ");
+  return "Enter a height from " + shown(low) + " to " + shown(high) + ".";
+}
 
 export function bmi(weight, heightCm) {
   if (!positive(weight) || !positive(heightCm)) return null;
@@ -378,9 +413,13 @@ export function normalizeImports(value) {
     .map(({ id, source, createdAt, count, waists, pastGoals }) => ({ id, source, createdAt, count: tally(count), waists: tally(waists), pastGoals: tally(pastGoals) }));
 }
 
+// A string shaped like an IANA time zone, such as "Europe/London", whether or
+// not this runtime knows it.
+export const wellFormedTimeZone = value => typeof value === "string" && value.length <= 64 && /^[A-Za-z][A-Za-z0-9_+\-/]*$/.test(value);
+
 // An IANA time zone the runtime knows, such as "Europe/London".
 export function validTimeZone(value) {
-  if (typeof value !== "string" || value.length > 64 || !/^[A-Za-z][A-Za-z0-9_+\-/]*$/.test(value)) return false;
+  if (!wellFormedTimeZone(value)) return false;
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: value });
     return true;
@@ -391,9 +430,12 @@ export function validTimeZone(value) {
 
 // A daily weigh-in reminder: the hour (0–23) in the account's time zone, and
 // the push endpoints of the devices that get it. Null when reminders are off,
-// which includes when no device is left to send them to.
+// which includes when no device is left to send them to. The time zone only
+// has to look like one: an older browser that doesn't know a newer zone, such
+// as America/Ciudad_Juarez, still shows the reminder and can turn it off.
+// Saving one checks the zone (see parseOp in ops.mjs).
 export function normalizeReminder(value) {
-  if (!Number.isInteger(value?.hour) || value.hour < 0 || value.hour > 23 || !validTimeZone(value.timeZone)) return null;
+  if (!Number.isInteger(value?.hour) || value.hour < 0 || value.hour > 23 || !wellFormedTimeZone(value.timeZone)) return null;
   const devices = [...new Set((Array.isArray(value.devices) ? value.devices : []).filter(device => typeof device === "string" && device))];
   return devices.length ? { hour: value.hour, timeZone: value.timeZone, devices } : null;
 }
@@ -469,7 +511,7 @@ export function normalizeState(value) {
     if (validDate(item?.date) && validWaist(item.waist)) waistsByDate.set(item.date, { date: item.date, waist: roundWaist(item.waist) });
   }
   const waists = [...waistsByDate.values()].sort((a, b) => a.date.localeCompare(b.date));
-  const height = positive(value?.height) && value.height >= .1 && value.height <= 400 ? value.height : null;
+  const height = validHeight(value?.height) ? value.height : null;
   // Which of the body fat formulas applies. Null until the first waist is logged.
   const sex = SEXES.includes(value?.sex) ? value.sex : null;
   const units = normalizeUnits(value?.units);
@@ -652,6 +694,17 @@ function typedNumber(kg, unit) {
   return unit === "st" ? pounds / 14 : pounds;
 }
 
+// The weight, in kg, of the number typed for `kg` in `unit` with its decimal
+// point moved by `factor` (0.1 or 10). For stones and pounds it moves in the
+// stones only, which are whole, and the pounds stay as typed: 133 st 5 lb is
+// 13 st 5 lb.
+function movedDecimal(kg, unit, factor) {
+  if (unit !== "st") return roundWeight(typedNumber(kg, unit) * factor * KG_PER_UNIT[unit]);
+  const tenths = toTenths(kg, unit);
+  const stones = Math.floor(tenths / 140);
+  return roundWeight((Math.trunc(stones * factor) * 140 + tenths - stones * 140) / 10 * KG_PER_LB);
+}
+
 // Checks a weigh-in before it's saved, for a slip that would skew the
 // average for 10 days. `weight` is in kg, as it would be saved, and `unit`
 // is the unit it was typed in. Returns null when it's within reach of its
@@ -660,7 +713,8 @@ function typedNumber(kg, unit) {
 // - "unit": the number typed, read in another unit (lb or st typed into a kg
 //   field, kg or st into an lb field, kg or lb into a st field), comes within
 //   CHECK_MATCH of the reference. `suggestion` is { unit, weight } in kg.
-// - "decimal": the number divided or multiplied by 10 does, as 849 for 84.9.
+// - "decimal": the number divided or multiplied by 10 does, as 849 for 84.9,
+//   or, for stones and pounds, the stones alone (see movedDecimal).
 //   `suggestion` is in the same unit.
 // - "jump": neither does. `suggestion` is null.
 // `change` is how far the weight is from the reference, as a signed share of it.
@@ -681,7 +735,7 @@ export function checkWeighIn({ weight, date, entries, unit = "kg" }) {
     .sort((a, b) => Math.abs(a.weight - reference.weight) - Math.abs(b.weight - reference.weight));
   if (readings.length) return result("unit", readings[0]);
   for (const factor of [.1, 10]) {
-    const moved = roundWeight(typed * factor * KG_PER_UNIT[unit]);
+    const moved = movedDecimal(weight, unit, factor);
     if (near(moved)) return result("decimal", { unit, weight: moved });
   }
   return result("jump", null);
@@ -736,7 +790,7 @@ export function applyOp(state, change) {
     case "delete-weight":
       return normalizeState({ ...state, entries: state.entries.filter(entry => entry.date !== change.date) });
     case "set-height":
-      if (!positive(change.height) || change.height < .1 || change.height > 400) throw new Error("Enter a valid height.");
+      if (!validHeight(change.height)) throw new Error("Enter a valid height.");
       return normalizeState({ ...state, started: true, height: change.height });
     case "save-waist":
       return saveWaist(state, change.date, change.waist, change.sex);

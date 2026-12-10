@@ -1448,14 +1448,19 @@ test("a month whose last weigh-in comes early in it takes its trend from the mon
   assert.equal(november.rate, null, "the weigh-ins before the gap are outside November's 21 days");
 });
 
-test("a reminder needs an hour, a real time zone and a device, and survives normalizing", () => {
+test("a reminder needs an hour, a well-formed time zone and a device, and survives normalizing", () => {
   const reminder = { hour: 8, timeZone: "Europe/London", devices: ["https://fcm.googleapis.com/1", "https://fcm.googleapis.com/1", "", 5, "https://web.push.apple.com/2"] };
   assert.deepEqual(normalizeReminder(reminder), { hour: 8, timeZone: "Europe/London", devices: ["https://fcm.googleapis.com/1", "https://web.push.apple.com/2"] });
   assert.deepEqual(normalizeState({ reminder }).reminder.devices.length, 2);
   assert.equal(normalizeState({ reminder }).started, false, "a reminder alone doesn't start a log");
-  for (const change of [{ hour: 24 }, { hour: 7.5 }, { timeZone: "Nowhere/Town" }, { timeZone: "../etc" }, { devices: [] }, { devices: "x" }]) {
+  for (const change of [{ hour: 24 }, { hour: 7.5 }, { timeZone: "../etc" }, { timeZone: "Europe/London " }, { timeZone: "" }, { timeZone: 5 }, { timeZone: "x".repeat(65) }, { devices: [] }, { devices: "x" }]) {
     assert.equal(normalizeReminder({ ...reminder, ...change }), null, JSON.stringify(change));
   }
+  // A zone this runtime doesn't know, as an older browser may not know a newer
+  // one, keeps the reminder, so it shows and can be turned off. Saving checks it.
+  assert.deepEqual(normalizeReminder({ ...reminder, timeZone: "Nowhere/Town" }).timeZone, "Nowhere/Town");
+  assert.equal(normalizeState({ reminder: { ...reminder, timeZone: "America/Not_Yet_A_Zone" } }).reminder.timeZone, "America/Not_Yet_A_Zone");
+  assert.equal(validTimeZone("Nowhere/Town"), false);
   assert.equal(normalizeState(null).reminder, null);
   assert.equal(validTimeZone("America/Argentina/Buenos_Aires"), true);
   assert.equal(validTimeZone("Etc/GMT-14"), true);
@@ -1927,6 +1932,42 @@ test("a weigh-in that reads right with the decimal point moved is a likely slip"
   assert.equal(ask(roundWeight(1872 * KG_PER_LB), "lb").suggestion.weight, 84.91);
   // A unit mix-up is tried first, so 190 is pounds before it's anything else.
   assert.equal(ask(190, "kg").reason, "unit");
+});
+
+test("in stones and pounds, a decimal slip is in the stones, and the pounds stay as typed", async () => {
+  const { checkWeighIn, formatWeight } = await import("../dist/model.mjs");
+  const ask = (stones, pounds, reference) => checkWeighIn({
+    weight: roundWeight((stones * 14 + pounds) * KG_PER_LB), date: "2026-11-23", entries: checkLog(["2026-11-22", reference]), unit: "st"
+  });
+  // 133 st 5 lb against 85 kg means 13 st 5 lb, not 13.3 stone (13 st 4.7 lb).
+  const slip = ask(133, 5, 85);
+  assert.equal(slip.reason, "decimal");
+  assert.equal(formatWeight(slip.suggestion.weight, "st"), "13 st 5.0 lb");
+  assert.deepEqual(slip.suggestion, { unit: "st", weight: roundWeight(187 * KG_PER_LB) });
+  // And the other way: 1 st 5 lb against 10 st 5 lb.
+  assert.equal(formatWeight(ask(1, 5, roundWeight(145 * KG_PER_LB)).suggestion.weight, "st"), "10 st 5.0 lb");
+  // 133 st 13 lb is 13 st 13 lb (88.45 kg), too far from 85 kg to suggest,
+  // though 13.3 stone and 13 lb (187.5 lb) would have come near.
+  const far = ask(133, 13, 85);
+  assert.notEqual(far.reason, "decimal");
+  assert.equal(far.suggestion, null);
+});
+
+test("the range a weight or height field takes is what Baseline stores, in the field's unit", async () => {
+  const { heightRangeText, validHeight, validWeight, weightRangeText } = await import("../dist/model.mjs");
+  assert.equal(weightRangeText("kg"), "Enter a weight from 0.1 kg to 2,000.0 kg.");
+  assert.equal(weightRangeText("lb"), "Enter a weight from 0.3 lb to 4,409.2 lb.");
+  assert.equal(weightRangeText("st"), "Enter a weight from 0 st 0.3 lb to 314 st 13.2 lb.");
+  assert.equal(heightRangeText("cm"), "Enter a height from 0.1 cm to 400 cm.");
+  assert.equal(heightRangeText("ft"), "Enter a height from 0 ft 0.1 in to 13 ft 1.4 in.");
+  // The fields' own limits let through values that save outside it: the
+  // reports in issue #142, and the first values past each end of the range.
+  const lb = pounds => roundWeight(pounds * KG_PER_LB);
+  for (const kg of [lb(0.1), lb(0.2), lb(314 * 14 + 13.9), lb(314 * 14 + 13.3), lb(4409.3)]) assert.equal(validWeight(kg), false, String(kg));
+  for (const kg of [0.1, 2000, lb(0.3), lb(4409.2), lb(314 * 14 + 13.2)]) assert.equal(validWeight(kg), true, String(kg));
+  const inches = value => Math.round(value * CM_PER_IN * 10) / 10;
+  for (const cm of [inches(13 * 12 + 11.9), inches(13 * 12 + 1.5), 400.1, 0]) assert.equal(validHeight(cm), false, String(cm));
+  for (const cm of [0.1, 400, inches(13 * 12 + 1.4), inches(0.1)]) assert.equal(validHeight(cm), true, String(cm));
 });
 
 test("anything else far from the reference is a jump, and nearer is no question", async () => {

@@ -1,8 +1,8 @@
-import { CM_PER_IN, CONSENT_VERSION, sourceName, sourcePhrase, GOAL_MILESTONES, GOAL_RATE_CAP, GOAL_STAY_DEFAULT_RANGE, KG_PER_LB, QUEUEABLE_OPS, RATE_MIN_ENTRIES, RATE_MIN_SPAN, SEXES, WINDOW_DAYS, applyOps, averageChanges, bmi, bodyFat, bodyFatChange, bodyFatHistory, calculateRate, changeTarget, calculateTrend, checkWeighIn, cleanNote, dayOf, defaultUnits, fastGoalRate, fastLossCaution, forecastReach, forecastTrend, formatAmount, formatRange, formatWaist, formatWeight, fromTenths, goalProgress, goalsOf, goalHasDirection, goalRateAllowed, goalRateLimit, goalStayRange, hasConsent, heightParts, installHintDue, inverseOf, localToday, logLinkWeight, logStatus, monthlyReports, normalizeGoal, normalizeState, oneDecimal, overallRate, parseLogLink, positive, prettyDate, rateAsOf, recentRange, roundHeight, roundWaist, roundWeight, shiftDate, spokenHeight, spokenWeight, toTenths, todayHeading, todayLabel, validDate, validWaist, waistParts, waistTenths, weeklyReports, weeklyTrendShown, weeklyTrendWords, weighInQuestion, weightParts, yearlyReports } from "./model.mjs";
+import { CM_PER_IN, CONSENT_VERSION, sourceName, sourcePhrase, GOAL_MILESTONES, GOAL_RATE_CAP, GOAL_STAY_DEFAULT_RANGE, KG_PER_LB, QUEUEABLE_OPS, RATE_MIN_ENTRIES, RATE_MIN_SPAN, SEXES, WINDOW_DAYS, applyOps, averageChanges, bmi, bodyFat, bodyFatChange, bodyFatHistory, calculateRate, changeTarget, calculateTrend, checkWeighIn, cleanNote, dayOf, defaultUnits, fastGoalRate, fastLossCaution, forecastReach, forecastTrend, formatAmount, formatRange, formatWaist, formatWeight, fromTenths, goalProgress, goalsOf, goalHasDirection, goalRateAllowed, goalRateLimit, goalStayRange, hasConsent, heightParts, heightRangeText, installHintDue, inverseOf, localToday, logLinkWeight, logStatus, monthlyReports, normalizeGoal, normalizeState, oneDecimal, overallRate, parseLogLink, positive, prettyDate, rateAsOf, recentRange, roundHeight, roundWaist, roundWeight, shiftDate, spokenHeight, spokenWeight, toTenths, todayHeading, todayLabel, validDate, validHeight, validWaist, validWeight, waistParts, waistTenths, weeklyReports, weeklyTrendShown, weeklyTrendWords, weighInQuestion, weightParts, weightRangeText, yearlyReports } from "./model.mjs";
 import { BodyFatChart, TrendChart, rangeStart, sparklineView, svg } from "./chart.mjs";
 import { OUTBOX_PREFIX, claimLegacyLog, clearDeviceData, clearLogCache, clearOutbox, clearSignOutMark, discardWarning, dismissInstallHint, fastLossHiddenKeyFor, forgetLogLink, hasLegacyLog, installHintHidden, keepLogLink, keptNotice, lastUser, lostInPageNotice, markSignOut, readLogCache, signOutMarked, signOutWarning, storageKeyFor, takeLogLink, waitingChanges, writeLogCache } from "./account.mjs";
 import { csvFileName, exportJson, jsonFileName, weighInsCsv } from "./export.mjs";
-import { UNCLEAR_MARK, count, dashCell, daysAgo, devicesText, duration, hourFormat, hourLabel, icon, lengthMessage, noted, percent, signedPercent, unitNames, unitWords, zoneName } from "./words.mjs";
+import { UNCLEAR_MARK, count, dashCell, daysAgo, devicesText, duration, hourFormat, hourLabel, icon, lengthMessage, noted, percent, sameZone, signedPercent, unitNames, unitWords, zoneName } from "./words.mjs";
 import { OFFER_DURATION, UNDO_DURATION, closeToast, firstShown, notify, rebuildRows, refocus, rowButton, setToastReturn, toast, watchToast } from "./toast.mjs";
 import { Unreachable, changeName, enqueue, lacksConsent, newId, resetQueue, sendLog, setClerkLoader, turnedDown } from "./request.mjs";
 import { AuthSetupError, startClerk } from "./auth.mjs";
@@ -869,7 +869,8 @@ function showBodyFat() {
   lead.hidden = invite || estimates.length > 0;
   lead.textContent = !fat.length ? "Measure your waist now and then and log it here. Baseline estimates your body fat from it and your 10-day average."
     : !state.sex ? "Choose a formula in Log waist to see your body fat."
-    : "Your body fat shows once a waist measurement has a weigh-in in the 10 days up to it.";
+    : fat.at(-1).weight === null ? "Your body fat shows once a waist measurement has a weigh-in in the 10 days up to it."
+    : "Your latest waist measurement is outside the formula’s range, so it has no body fat estimate. Check that it’s in the right unit.";
   $("fat-figures").hidden = !latest;
   $("fat-chart-wrap").hidden = !latest;
   if (latest) {
@@ -2030,6 +2031,7 @@ function readWeight(id, stored, weightUnit = fieldUnits.weight) {
 }
 
 function writeWeight(id, kg) {
+  $(id).setCustomValidity("");
   const parts = Number.isFinite(kg) ? weightParts(kg, fieldUnits.weight).map(([number]) => number.replaceAll(",", "")) : [];
   $(id).value = parts[0] ?? "";
   $(id + "-lb").value = parts[1] ?? "";
@@ -2046,9 +2048,27 @@ function readHeight(stored) {
 }
 
 function writeHeight(cm) {
+  $("profile-height").setCustomValidity("");
   const parts = Number.isFinite(cm) ? heightParts(cm, fieldUnits.height).map(([number]) => number) : [];
   $("profile-height").value = parts[0] ?? "";
   $("profile-height-in").value = parts[1] ?? "";
+}
+
+// A weight or height that would save outside what Baseline stores is turned
+// down on its field, with the range in the field's unit (see weightRangeText
+// in model.mjs), rather than left for the server to refuse. Stones and pounds,
+// or feet and inches, can't keep to it with each field's own limits. Typing in
+// the field, or in its pounds or inches, clears the message, as does filling
+// the field in or changing its unit.
+function fits(id, fine, message) {
+  $(id).setCustomValidity(fine ? "" : message);
+  if (!fine) $(id).reportValidity();
+  return fine;
+}
+const weightFits = (id, kg, weightUnit = fieldUnits.weight) => fits(id, validWeight(kg), weightRangeText(weightUnit));
+const heightFits = cm => fits("profile-height", validHeight(cm), heightRangeText(fieldUnits.height));
+for (const id of [...WEIGHT_FIELDS, "first-run-weight", "profile-height"]) {
+  for (const field of [id, id + (id === "profile-height" ? "-in" : "-lb")]) $(field).addEventListener("input", () => $(id).setCustomValidity(""));
 }
 
 // A waist is typed in centimeters or, with feet and inches for height, inches.
@@ -2101,9 +2121,10 @@ function setStayRangeInput(weightUnit) {
 // The smallest range that can be typed: 0.2 kg, or 0.5 lb, the first 0.1 lb
 // over 0.2 kg. A saved range can show below that in pounds (0.2 kg is 0.4 lb),
 // and still saves as it was (see readStayRange), so the limit goes down to it,
-// as the target rate's does for a saved rate.
+// as the target rate's does for a saved rate. Starting a new goal keeps no
+// saved range (see goalBase), so its limit stays at the smallest.
 function checkStayRange() {
-  const saved = goalStayRange(state.goal?.stayRange);
+  const saved = goalStayRange(goalBase()?.stayRange);
   const floor = fieldUnits.weight === "kg" ? 0.2 : 0.5;
   $("goal-stay-range").min = String(saved === null ? floor : Math.min(floor, typedRange(saved)));
 }
@@ -2116,6 +2137,7 @@ function setInput(id, attributes) {
 // keep to the 0.1 to 2,000 kg that can be saved, the unit, and the pounds
 // field for stones.
 function setWeightInput(id, weightUnit) {
+  $(id).setCustomValidity("");
   const stones = weightUnit === "st";
   setInput(id, stones ? { min: 0, max: 314, step: 1, placeholder: "0", inputmode: "numeric" }
     : { min: 0.1, max: weightUnit === "kg" ? 2000 : 4409.2, step: 0.1, placeholder: "0.0", inputmode: "decimal" });
@@ -2396,7 +2418,7 @@ function showReminder() {
   $("reminder-value").classList.toggle("is-empty", !reminder);
   // One short note at most; the dialog has the details.
   $("reminder-detail").textContent = !reminder ? "" : !onThisDevice() ? "Reminders go to another device"
-    : reminder.timeZone !== deviceZone() ? zoneName(reminder.timeZone) + " time" : "";
+    : !sameZone(reminder.timeZone, deviceZone()) ? zoneName(reminder.timeZone) + " time" : "";
   $("reminder-label").textContent = reminder ? "Edit" : "Set";
   $("reminder-label").setAttribute("aria-label", reminder ? "Edit your daily reminder at " + hourLabel(reminder.hour) : "Set a daily reminder");
   if ($("reminder-dialog").open) showReminderStatus();
@@ -2488,7 +2510,7 @@ function showReminderStatus(message = "") {
   const zone = deviceZone();
   $("reminder-zone").textContent = zoneName(zone) + " time";
   const lines = [];
-  if (reminder && reminder.timeZone !== zone) lines.push("Your reminder is at " + hourLabel(reminder.hour) + " " + zoneName(reminder.timeZone) + " time. Saving changes it to " + zoneName(zone) + " time.");
+  if (reminder && !sameZone(reminder.timeZone, zone)) lines.push("Your reminder is at " + hourLabel(reminder.hour) + " " + zoneName(reminder.timeZone) + " time. Saving changes it to " + zoneName(zone) + " time.");
   if (message) lines.push(message);
   else if (access === "home-screen") lines.push("On iPhone and iPad, reminders need Baseline on your Home Screen. In Safari, tap Share, then Add to Home Screen, and open Baseline from there.");
   else if (access === "unsupported") lines.push("This browser can’t show notifications, so reminders can’t reach this device.");
@@ -3542,7 +3564,7 @@ $("entry-form").addEventListener("submit", event => {
   const date = $("entry-date").value;
   const existing = state.entries.find(entry => entry.date === date);
   const weight = roundWeight(readWeight("entry-weight", existing?.weight));
-  if (!validDate(date) || date > today || !positive(weight)) return;
+  if (!validDate(date) || date > today || !weightFits("entry-weight", weight)) return;
   saveChecked("entry", { date, weight, unchanged: weight === existing?.weight }, (chosen, offer) => {
     // What was typed stays in the form until the weigh-in is saved, so a failed
     // save loses nothing. Then the form shows the saved weigh-in, unless
@@ -3575,7 +3597,7 @@ $("sheet-form").addEventListener("submit", event => {
   const date = today;
   const existing = state.entries.find(entry => entry.date === date);
   const weight = roundWeight(readWeight("sheet-weight", existing?.weight));
-  if (!positive(weight)) return;
+  if (!weightFits("sheet-weight", weight)) return;
   saveChecked("sheet", { date, weight, unchanged: weight === existing?.weight }, (chosen, offer) => {
     const edits = sheetEdits;
     const sent = saveWeighIn({
@@ -3601,7 +3623,7 @@ $("first-run-form").addEventListener("submit", event => {
   syncDay();
   if (!firstRunOpen) return;
   const weight = roundWeight(readWeight("first-run-weight", undefined, firstRunUnits.weight));
-  if (!positive(weight)) return;
+  if (!weightFits("first-run-weight", weight, firstRunUnits.weight)) return;
   saveFirstRunUnits();
   // If the save fails, the screen comes back with the weight as it was typed.
   saveWeighIn({ date: today, weight }, () => {
@@ -3733,6 +3755,10 @@ $("goal-form").addEventListener("input", updateGoalForm);
 $("goal-form").addEventListener("submit", event => {
   event.preventDefault();
   syncDay();
+  // Its weights are checked as readGoal reads them, so a goal it turns down
+  // says why on a field rather than doing nothing.
+  const saved = goalBase();
+  if (!weightFits("goal-weight", readWeight("goal-weight", saved?.weight)) || !weightFits("goal-start-weight", readWeight("goal-start-weight", saved?.startWeight))) return;
   const goal = readGoal();
   if (!goal || goal.startDate > today) return;
   const current = state.goal;
@@ -3896,7 +3922,7 @@ $("waist-dialog").addEventListener("close", () => { deletingWaist = null; });
 $("profile-form").addEventListener("submit", event => {
   event.preventDefault();
   const height = roundHeight(readHeight(state.height));
-  if (!positive(height)) return;
+  if (!heightFits(height)) return;
   $("profile-dialog").close();
   changeState({ op: "set-height", height }, () => notify("Height saved."));
 });
@@ -3932,7 +3958,7 @@ $("edit-form").addEventListener("submit", event => {
   const date = editingDate;
   const existing = state.entries.find(entry => entry.date === date);
   const weight = roundWeight(readWeight("edit-weight", existing?.weight));
-  if (!date || !positive(weight)) return;
+  if (!date || !weightFits("edit-weight", weight)) return;
   saveChecked("edit", { date, weight, unchanged: weight === existing?.weight }, (chosen, offer) => {
     const note = cleanNote($("edit-note").value);
     $("edit-dialog").close();
